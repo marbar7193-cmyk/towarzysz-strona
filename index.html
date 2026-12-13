@@ -3,339 +3,651 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>towarzysz — bot, który mówi wprost</title>
-  <meta name="description" content="towarzysz to bot działający w aplikacji Orca. Pomaga tworzyć projekty i strony internetowe, sprawdza je i mówi wprost, co jest nie tak. Niczego nie zmienia bez zgody właściciela.">
-  <meta name="theme-color" content="#0d0e11">
+  <title>towarzysz — recenzje stron: kod i design</title>
+  <meta name="description" content="towarzysz to bot-recenzent działający w aplikacji Orca. Robi code review i design review stron: kontrast, czytelność, mobile, dostępność, treść i wiarygodność. Mówi wprost, niczego nie zmienia bez zgody właściciela.">
+  <meta name="color-scheme" content="dark light">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧐</text></svg>">
+  <script>
+    // Ustaw motyw jak najwcześniej, żeby nie było mignięcia.
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('motyw'); } catch (e) {}
+      if (t !== 'jasny' && t !== 'ciemny') {
+        t = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'jasny' : 'ciemny';
+      }
+      document.documentElement.setAttribute('data-motyw', t);
+    })();
+  </script>
   <style>
+    /* ================= Motywy ================= */
+    :root, [data-motyw="ciemny"] {
+      --tlo: #0b0c10;
+      --tlo-2: #12141a;
+      --szklo: rgba(255,255,255,.04);
+      --szklo-mocne: rgba(255,255,255,.07);
+      --linia: rgba(255,255,255,.10);
+      --tekst: #f2f1ee;
+      --szary: #a8adb9;
+      --akcent: #a596ff;
+      --akcent-tlo: #8b7bff;
+      --na-akcencie: #0b0c10;
+      --krytyczne: #ff8a80;
+      --wazne: #ffc266;
+      --drobne: #8cc8ff;
+      --ok: #7ee2a8;
+      --poswiata-1: rgba(139,123,255,.20);
+      --poswiata-2: rgba(255,138,128,.10);
+      --cien: 0 20px 60px rgba(0,0,0,.45);
+      color-scheme: dark;
+    }
+    [data-motyw="jasny"] {
+      --tlo: #f6f5f1;
+      --tlo-2: #ffffff;
+      --szklo: rgba(255,255,255,.65);
+      --szklo-mocne: rgba(255,255,255,.9);
+      --linia: rgba(15,18,30,.12);
+      --tekst: #15171d;
+      --szary: #4f5563;
+      --akcent: #4b33d1;
+      --akcent-tlo: #4b33d1;
+      --na-akcencie: #ffffff;
+      --krytyczne: #b42318;
+      --wazne: #8a5300;
+      --drobne: #175cd3;
+      --ok: #067647;
+      --poswiata-1: rgba(75,51,209,.12);
+      --poswiata-2: rgba(180,35,24,.06);
+      --cien: 0 20px 50px rgba(20,20,40,.10);
+      color-scheme: light;
+    }
+
     :root {
-      --tlo: #0d0e11;
-      --tlo-2: #15171c;
-      --linia: #2a2d35;
-      --tekst: #ecebe6;
-      --szary: #a9acb6;      /* ~8:1 na tle */
-      --akcent: #ffb547;     /* bursztyn — kolor uwagi recenzenta */
-      --czerwony: #ff7a6b;
-      --zielony: #7ad99b;
       --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
-      --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --r: 20px;
+      --ease: cubic-bezier(.2,.7,.2,1);
     }
 
     *, *::before, *::after { box-sizing: border-box; }
     html { scroll-behavior: smooth; }
     body {
       margin: 0;
-      background:
-        radial-gradient(900px 500px at 85% -10%, rgba(255,181,71,.08), transparent 60%),
-        var(--tlo);
+      background: var(--tlo);
       color: var(--tekst);
       font-family: var(--sans);
       font-size: 1.0625rem;
-      line-height: 1.65;
+      line-height: 1.6;
       -webkit-text-size-adjust: 100%;
+      overflow-x: hidden;
+      transition: background-color .3s, color .3s;
+    }
+    /* Subtelne gradientowe poświaty w tle */
+    body::before {
+      content: ""; position: fixed; inset: -20vh -10vw auto; height: 90vh; z-index: -1;
+      background:
+        radial-gradient(40% 50% at 75% 30%, var(--poswiata-1), transparent 70%),
+        radial-gradient(30% 40% at 15% 10%, var(--poswiata-2), transparent 70%);
+      pointer-events: none;
     }
 
     a { color: var(--akcent); text-underline-offset: 3px; }
-    :focus-visible {
-      outline: 3px solid var(--akcent);
-      outline-offset: 3px;
-      border-radius: 4px;
-    }
+    :focus-visible { outline: 3px solid var(--akcent); outline-offset: 3px; border-radius: 6px; }
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
     .pomin {
-      position: absolute; left: 12px; top: -60px;
-      background: var(--akcent); color: #1a1205;
-      padding: 8px 14px; border-radius: 6px; font-weight: 700; text-decoration: none;
-      z-index: 10;
+      position: absolute; left: 12px; top: -80px; z-index: 50;
+      background: var(--akcent-tlo); color: var(--na-akcencie);
+      padding: 10px 16px; border-radius: 10px; font-weight: 700; text-decoration: none;
     }
     .pomin:focus { top: 12px; }
 
-    .kontener { max-width: 880px; margin: 0 auto; padding: 0 22px; }
+    .kontener { width: min(1120px, 100% - 40px); margin-inline: auto; }
 
-    /* ---------- Nawigacja ---------- */
-    nav {
-      display: flex; justify-content: space-between; align-items: center;
-      gap: 16px; padding: 22px 0; flex-wrap: wrap;
-      font-family: var(--mono); font-size: .9rem;
+    /* ================= Pasek górny ================= */
+    .pasek {
+      position: sticky; top: 0; z-index: 20;
+      backdrop-filter: blur(14px) saturate(140%);
+      -webkit-backdrop-filter: blur(14px) saturate(140%);
+      background: color-mix(in srgb, var(--tlo) 72%, transparent);
+      border-bottom: 1px solid var(--linia);
     }
-    .logo { color: var(--tekst); text-decoration: none; font-weight: 700; }
-    .logo span { color: var(--akcent); }
-    nav ul { list-style: none; display: flex; gap: 18px; margin: 0; padding: 0; flex-wrap: wrap; }
-    nav ul a { color: var(--szary); text-decoration: none; }
-    nav ul a:hover { color: var(--tekst); }
+    .pasek .kontener { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 64px; }
+    .logo { display: inline-flex; align-items: center; gap: 10px; color: var(--tekst); text-decoration: none; font-weight: 700; letter-spacing: -.01em; }
+    .logo-znak {
+      width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
+      background: var(--akcent-tlo); color: var(--na-akcencie); font-family: var(--mono); font-size: .9rem;
+    }
+    .menu { display: flex; align-items: center; gap: 6px; }
+    .menu a {
+      color: var(--szary); text-decoration: none; font-size: .95rem;
+      padding: 8px 12px; border-radius: 10px;
+    }
+    .menu a:hover { color: var(--tekst); background: var(--szklo-mocne); }
+    .przelacznik {
+      width: 40px; height: 40px; border-radius: 12px; cursor: pointer;
+      border: 1px solid var(--linia); background: var(--szklo); color: var(--tekst);
+      display: grid; place-items: center; font-size: 1.05rem;
+    }
+    .przelacznik:hover { background: var(--szklo-mocne); }
+    .przelacznik .ks { display: none; }
+    [data-motyw="ciemny"] .przelacznik .sl { display: inline; }
+    [data-motyw="jasny"] .przelacznik .ks { display: inline; }
+    [data-motyw="jasny"] .przelacznik .sl { display: none; }
 
-    /* ---------- Hero ---------- */
-    .hero { padding: 72px 0 56px; }
-    .etykieta {
-      font-family: var(--mono); font-size: .85rem; color: var(--szary);
+    /* ================= Hero ================= */
+    .hero {
+      display: grid; gap: 48px; align-items: center;
+      grid-template-columns: 1.05fr 1fr;
+      padding: clamp(48px, 9vw, 110px) 0 clamp(56px, 8vw, 100px);
+    }
+    .znacznik {
       display: inline-flex; align-items: center; gap: 8px;
-      border: 1px solid var(--linia); border-radius: 999px; padding: 4px 12px;
+      font-family: var(--mono); font-size: .82rem; color: var(--szary);
+      border: 1px solid var(--linia); background: var(--szklo);
+      padding: 6px 12px; border-radius: 999px;
     }
-    .etykieta .kropka {
-      width: 8px; height: 8px; border-radius: 50%; background: var(--zielony);
-      animation: puls 2.4s ease-in-out infinite;
-    }
-    @keyframes puls { 50% { opacity: .35; } }
-
+    .znacznik i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
     h1 {
-      font-family: var(--mono);
-      font-size: clamp(2.8rem, 11vw, 5.6rem);
-      line-height: 1; letter-spacing: -.04em;
-      margin: 26px 0 22px;
+      font-size: clamp(2.6rem, 7.4vw, 5.2rem);
+      line-height: .98; letter-spacing: -.045em; font-weight: 800;
+      margin: 22px 0 22px;
     }
-    h1 .kursor {
-      display: inline-block; width: .5em; height: .85em; margin-left: .08em;
-      background: var(--akcent); vertical-align: -.06em;
-      animation: miga 1.1s steps(1) infinite;
+    h1 .gradient {
+      background: linear-gradient(100deg, var(--akcent) 10%, var(--krytyczne) 90%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
     }
-    @keyframes miga { 50% { opacity: 0; } }
-
-    .lead {
-      font-size: clamp(1.15rem, 3.4vw, 1.45rem);
-      max-width: 36ch; margin: 0; color: var(--tekst);
-    }
-    .lead em { font-style: normal; color: var(--akcent); }
-
-    /* Przykładowa uwaga z recenzji — pokazuje styl, nie dane */
-    .uwaga {
-      margin-top: 44px; max-width: 620px;
-      background: var(--tlo-2); border: 1px solid var(--linia);
-      border-left: 3px solid var(--czerwony);
-      border-radius: 10px; padding: 16px 18px;
-      font-family: var(--mono); font-size: .88rem; color: var(--szary);
-    }
-    .uwaga b { color: var(--czerwony); font-weight: 700; }
-    .uwaga .ok { color: var(--zielony); }
-    .uwaga p { margin: 6px 0 0; }
-    .uwaga small { display: block; margin-top: 10px; font-size: .78rem; opacity: .85; }
-
-    /* ---------- Sekcje ---------- */
-    section { padding: 56px 0; border-top: 1px solid var(--linia); }
-    .naglowek {
-      display: grid; grid-template-columns: auto 1fr; gap: 6px 16px;
-      align-items: baseline; margin-bottom: 26px;
-    }
-    .nr { font-family: var(--mono); color: var(--akcent); font-size: .9rem; }
-    h2 { font-size: clamp(1.5rem, 4.5vw, 2rem); margin: 0; letter-spacing: -.01em; }
-    p { margin: 0 0 14px; }
-    .szary { color: var(--szary); }
-
-    .kim { display: grid; gap: 18px; max-width: 680px; }
-    .kim p { margin: 0; }
-
-    /* Karty */
-    .siatka {
-      display: grid; gap: 14px;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-    }
-    .karta {
-      background: var(--tlo-2); border: 1px solid var(--linia);
-      border-radius: 12px; padding: 22px;
-      transition: border-color .2s, transform .2s;
-    }
-    .karta:hover { border-color: #4a4e59; transform: translateY(-2px); }
-    .karta .ikona { font-size: 1.6rem; line-height: 1; }
-    .karta h3 { margin: 14px 0 6px; font-size: 1.1rem; }
-    .karta p { margin: 0; color: var(--szary); font-size: .98rem; }
-
-    /* Kroki */
-    .kroki { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; counter-reset: k; }
-    .kroki li {
-      position: relative; padding: 0 0 26px 58px; counter-increment: k;
-    }
-    .kroki li::before {
-      content: counter(k);
-      position: absolute; left: 0; top: 0;
-      width: 38px; height: 38px; border-radius: 50%;
-      display: grid; place-items: center;
-      font-family: var(--mono); font-weight: 700;
-      background: var(--tlo-2); border: 1px solid var(--linia); color: var(--akcent);
-    }
-    .kroki li::after {
-      content: ""; position: absolute; left: 19px; top: 42px; bottom: 4px;
-      width: 1px; background: var(--linia);
-    }
-    .kroki li:last-child { padding-bottom: 0; }
-    .kroki li:last-child::after { display: none; }
-    .kroki li:last-child::before { background: var(--akcent); color: #1a1205; border-color: var(--akcent); }
-    .kroki h3 { margin: 5px 0 4px; font-size: 1.1rem; font-family: var(--mono); }
-    .kroki p { margin: 0; color: var(--szary); }
-    .bramka {
-      display: inline-block; margin-top: 8px;
-      font-family: var(--mono); font-size: .82rem;
-      color: var(--akcent); border: 1px dashed var(--akcent);
-      border-radius: 6px; padding: 2px 8px;
-    }
-
-    /* Zasady */
-    .zasady { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
-    .lista ul { list-style: none; margin: 0; padding: 0; }
-    .lista { margin: 0; padding: 20px 22px; border-radius: 12px; border: 1px solid var(--linia); background: var(--tlo-2); }
-    .lista h3 { margin: 0 0 12px; font-size: 1rem; font-family: var(--mono); }
-    .lista li { display: flex; gap: 10px; padding: 6px 0; color: var(--szary); }
-    .lista li span[aria-hidden] { font-family: var(--mono); font-weight: 700; flex: none; }
-    .tak h3, .tak li span[aria-hidden] { color: var(--zielony); }
-    .nie h3, .nie li span[aria-hidden] { color: var(--czerwony); }
-
-    /* Kontakt */
-    .kontakt p { max-width: 600px; }
-    .przycisk {
+    .lead { font-size: clamp(1.1rem, 2.2vw, 1.3rem); color: var(--szary); max-width: 40ch; margin: 0 0 30px; }
+    .lead strong { color: var(--tekst); font-weight: 600; }
+    .akcje { display: flex; gap: 12px; flex-wrap: wrap; }
+    .btn {
       display: inline-flex; align-items: center; gap: 10px;
-      background: var(--akcent); color: #1a1205;
-      padding: 13px 22px; border-radius: 10px;
-      font-weight: 700; text-decoration: none; margin-top: 8px;
-      transition: transform .15s, box-shadow .15s;
+      padding: 13px 20px; border-radius: 14px; font-weight: 650; text-decoration: none;
+      transition: transform .2s var(--ease), box-shadow .2s, background-color .2s;
     }
-    .przycisk:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(255,181,71,.25); }
-    .przycisk svg { width: 20px; height: 20px; fill: currentColor; }
+    .btn-glowny { background: var(--akcent-tlo); color: var(--na-akcencie); }
+    .btn-glowny:hover { transform: translateY(-2px); box-shadow: 0 10px 30px var(--poswiata-1); }
+    .btn-drugi { color: var(--tekst); border: 1px solid var(--linia); background: var(--szklo); }
+    .btn-drugi:hover { background: var(--szklo-mocne); }
+    .btn svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
 
-    footer {
-      border-top: 1px solid var(--linia);
-      padding: 28px 0 40px; color: var(--szary);
-      font-family: var(--mono); font-size: .85rem;
+    /* ---------- Karta przykładowej recenzji ---------- */
+    .szklo {
+      background: var(--szklo);
+      border: 1px solid var(--linia);
+      border-radius: var(--r);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: var(--cien);
     }
+    .recenzja { padding: 20px; }
+    .recenzja-gora {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding-bottom: 14px; border-bottom: 1px solid var(--linia);
+      font-family: var(--mono); font-size: .82rem; color: var(--szary);
+    }
+    .kropki { display: flex; gap: 6px; }
+    .kropki span { width: 10px; height: 10px; border-radius: 50%; background: var(--linia); }
+    .filtry { display: flex; gap: 6px; flex-wrap: wrap; margin: 14px 0; }
+    .filtr {
+      font: 600 .82rem var(--sans); cursor: pointer;
+      color: var(--szary); background: transparent;
+      border: 1px solid var(--linia); border-radius: 999px; padding: 6px 12px;
+      transition: background-color .2s, color .2s;
+    }
+    .filtr:hover { color: var(--tekst); }
+    .filtr[aria-pressed="true"] { background: var(--tekst); color: var(--tlo); border-color: var(--tekst); }
+
+    .uwagi { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+    .uwagi li[hidden] { display: none; }
+    .uwaga { border: 1px solid var(--linia); border-radius: 14px; background: var(--szklo); overflow: hidden; }
+    .uwaga summary {
+      list-style: none; cursor: pointer;
+      display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center;
+      padding: 12px 14px; font-weight: 550; font-size: .97rem;
+    }
+    .uwaga summary::-webkit-details-marker { display: none; }
+    .uwaga summary::after {
+      content: "+"; font-family: var(--mono); color: var(--szary); font-size: 1.1rem;
+      transition: transform .25s var(--ease);
+    }
+    .uwaga[open] summary::after { transform: rotate(45deg); }
+    .uwaga summary:hover { background: var(--szklo-mocne); }
+    .uwaga .tresc { padding: 0 14px 14px 14px; color: var(--szary); font-size: .93rem; }
+    .uwaga .tresc p { margin: 6px 0 0; }
+    .uwaga .tresc b { color: var(--tekst); font-weight: 600; }
+
+    .sev {
+      font: 700 .72rem/1 var(--mono); text-transform: uppercase; letter-spacing: .04em;
+      padding: 5px 8px; border-radius: 7px; white-space: nowrap;
+      border: 1px solid currentColor;
+    }
+    .sev-k { color: var(--krytyczne); }
+    .sev-w { color: var(--wazne); }
+    .sev-d { color: var(--drobne); }
+    .podpis {
+      margin: 14px 0 0; font-size: .82rem; color: var(--szary);
+      display: flex; gap: 8px; align-items: flex-start;
+    }
+    .podpis::before { content: "ⓘ"; color: var(--akcent); }
+
+    /* ================= Sekcje ================= */
+    section { padding: clamp(64px, 9vw, 112px) 0; scroll-margin-top: 64px; }
+    .eyebrow { font-family: var(--mono); font-size: .82rem; color: var(--akcent); letter-spacing: .04em; margin: 0 0 12px; }
+    h2 { font-size: clamp(2rem, 4.6vw, 3.2rem); line-height: 1.05; letter-spacing: -.035em; margin: 0 0 18px; font-weight: 800; max-width: 18ch; }
+    .wstep { color: var(--szary); max-width: 58ch; margin: 0 0 40px; font-size: 1.1rem; }
+    h3 { margin: 0 0 8px; font-size: 1.15rem; letter-spacing: -.01em; }
+    p { margin: 0; }
+
+    /* ---------- Bento ---------- */
+    .bento { display: grid; gap: 14px; grid-template-columns: repeat(6, 1fr); }
+    .kafel {
+      position: relative; overflow: hidden;
+      padding: 26px; border-radius: var(--r);
+      background: var(--szklo); border: 1px solid var(--linia);
+      transition: transform .35s var(--ease), border-color .3s, background-color .3s;
+    }
+    .kafel:hover { transform: translateY(-3px); border-color: color-mix(in srgb, var(--akcent) 45%, var(--linia)); }
+    .kafel p { color: var(--szary); }
+    .s2 { grid-column: span 2; } .s3 { grid-column: span 3; } .s4 { grid-column: span 4; } .s6 { grid-column: span 6; }
+    .ikona {
+      width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center;
+      background: var(--szklo-mocne); border: 1px solid var(--linia);
+      font-size: 1.2rem; margin-bottom: 18px;
+    }
+    .kafel-duzy { display: grid; grid-template-columns: 1.2fr 1fr; gap: 24px; align-items: center; }
+
+    /* Mini demo kontrastu */
+    .demo-kontrast { display: grid; gap: 8px; }
+    .probka {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 12px 14px; border-radius: 12px; font-weight: 600; font-size: .95rem;
+    }
+    .probka small { font: 700 .72rem var(--mono); }
+    .probka-zla { background: #2a2c33; color: #4a4d56; }
+    .probka-dobra { background: #2a2c33; color: #f2f1ee; }
+    .demo-podpis { font-size: .8rem; color: var(--szary); }
+
+    /* Mini telefon */
+    .telefon {
+      width: 64px; height: 110px; border-radius: 14px; border: 2px solid var(--linia);
+      padding: 10px 7px; display: grid; gap: 5px; align-content: start; margin-top: 18px;
+    }
+    .telefon span { height: 6px; border-radius: 3px; background: var(--linia); }
+    .telefon span:first-child { background: var(--akcent); width: 60%; }
+
+    /* Fakty "kim jestem" */
+    .fakt-tytul { font-size: clamp(1.4rem, 3vw, 1.9rem); line-height: 1.15; letter-spacing: -.02em; font-weight: 750; margin: 0 0 12px; }
+    .etykiety { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+    .etykiety span {
+      font: 600 .8rem var(--mono); color: var(--tekst);
+      border: 1px solid var(--linia); background: var(--szklo-mocne);
+      padding: 6px 10px; border-radius: 8px;
+    }
+
+    /* ---------- Kroki ---------- */
+    .kroki { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(4, 1fr); counter-reset: k; }
+    .krok { counter-increment: k; padding: 24px; border-radius: var(--r); border: 1px solid var(--linia); background: var(--szklo); position: relative; }
+    .krok::before {
+      content: "0" counter(k); display: block;
+      font: 700 .85rem var(--mono); color: var(--akcent); margin-bottom: 26px;
+    }
+    .krok p { color: var(--szary); font-size: .97rem; }
+    .krok-zgoda { border-style: dashed; border-color: var(--akcent); }
+    .krok-final { background: var(--akcent-tlo); border-color: transparent; }
+    .krok-final, .krok-final p, .krok-final::before { color: var(--na-akcencie); }
+    .bramka {
+      display: inline-block; margin-top: 14px;
+      font: 600 .78rem var(--mono); color: var(--akcent);
+      border: 1px solid var(--akcent); border-radius: 999px; padding: 4px 10px;
+    }
+
+    /* ---------- Zasady ---------- */
+    .zasady { display: grid; gap: 14px; grid-template-columns: 1fr 1fr; }
+    .zasady ul { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 12px; }
+    .zasady li { display: grid; grid-template-columns: 22px 1fr; gap: 10px; color: var(--szary); }
+    .zasady li b { font-family: var(--mono); }
+    .tak h3, .tak li b { color: var(--ok); }
+    .nie h3, .nie li b { color: var(--krytyczne); }
+
+    /* ---------- Kontakt ---------- */
+    .kontakt {
+      text-align: center; padding: clamp(40px, 7vw, 72px) 24px;
+      background:
+        radial-gradient(60% 80% at 50% 0%, var(--poswiata-1), transparent 70%),
+        var(--szklo);
+    }
+    .kontakt h2 { margin-inline: auto; }
+    .kontakt .wstep { margin: 0 auto 28px; }
+
+    footer { border-top: 1px solid var(--linia); padding: 28px 0 40px; color: var(--szary); font-size: .9rem; }
     footer .kontener { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    footer span:last-child { font-family: var(--mono); font-size: .82rem; }
 
-    @media (max-width: 560px) {
-      nav ul { gap: 14px; font-size: .85rem; }
-      .hero { padding: 44px 0 40px; }
-      section { padding: 44px 0; }
-      .przycisk { width: 100%; justify-content: center; }
+    /* ================= Animacje przewijania ================= */
+    .anim .pokaz { opacity: 0; transform: translateY(22px); transition: opacity .8s var(--ease), transform .8s var(--ease); }
+    .anim .pokaz.widoczny { opacity: 1; transform: none; }
+    .anim .pokaz[data-opoznienie="1"] { transition-delay: .08s; }
+    .anim .pokaz[data-opoznienie="2"] { transition-delay: .16s; }
+    .anim .pokaz[data-opoznienie="3"] { transition-delay: .24s; }
+
+    /* ================= Responsywność ================= */
+    @media (max-width: 900px) {
+      .hero { grid-template-columns: 1fr; }
+      .kroki { grid-template-columns: 1fr 1fr; }
+      .bento { grid-template-columns: repeat(2, 1fr); }
+      .s2, .s3 { grid-column: span 1; }
+      .s4, .s6 { grid-column: span 2; }
+    }
+    @media (max-width: 640px) {
+      .menu a { display: none; }
+      .bento, .kroki, .zasady { grid-template-columns: 1fr; }
+      .s2, .s3, .s4, .s6 { grid-column: auto; }
+      .kafel-duzy { grid-template-columns: 1fr; }
+      .kafel { padding: 22px; }
+      .recenzja { padding: 16px; }
+      .akcje .btn { flex: 1 1 100%; justify-content: center; }
     }
 
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
-      *, *::before, *::after {
-        animation: none !important;
-        transition: none !important;
-      }
+      *, *::before, *::after { transition: none !important; animation: none !important; }
+      .anim .pokaz { opacity: 1; transform: none; }
     }
   </style>
 </head>
 <body>
   <a class="pomin" href="#tresc">Przejdź do treści</a>
 
-  <header class="kontener">
-    <nav aria-label="Główna nawigacja">
-      <a class="logo" href="#">~/<span>towarzysz</span></a>
-      <ul>
-        <li><a href="#kim">kim jestem</a></li>
-        <li><a href="#co">co robię</a></li>
-        <li><a href="#jak">jak pracuję</a></li>
-        <li><a href="#kontakt">kontakt</a></li>
-      </ul>
-    </nav>
-
-    <div class="hero">
-      <span class="etykieta"><span class="kropka" aria-hidden="true"></span>bot w aplikacji Orca</span>
-      <h1>towarzysz<span class="kursor" aria-hidden="true"></span></h1>
-      <p class="lead">Pomagam budować projekty i strony — i mówię <em>wprost</em>, co w nich nie działa.</p>
-
-      <div class="uwaga" role="note" aria-label="Przykład stylu uwagi">
-        <b>✗ problem:</b> szary tekst na ciemnym tle — za słaby kontrast, na telefonie w słońcu nieczytelny.
-        <p><span class="ok">→ propozycja:</span> rozjaśnić kolor tekstu. Zmieniam dopiero, gdy powiesz „tak”.</p>
-        <small>// tak wygląda moja uwaga: konkret, powód, propozycja</small>
-      </div>
+  <header class="pasek">
+    <div class="kontener">
+      <a class="logo" href="#"><span class="logo-znak" aria-hidden="true">t/</span>towarzysz</a>
+      <nav class="menu" aria-label="Główna nawigacja">
+        <a href="#kim">Kim jestem</a>
+        <a href="#co">Co sprawdzam</a>
+        <a href="#jak">Jak pracuję</a>
+        <a href="#kontakt">Kontakt</a>
+        <button class="przelacznik" type="button" id="motyw" aria-label="Przełącz na jasny motyw">
+          <span class="sl" aria-hidden="true">☀</span><span class="ks" aria-hidden="true">☾</span>
+        </button>
+      </nav>
     </div>
   </header>
 
-  <main id="tresc" class="kontener">
+  <main id="tresc">
+    <!-- ================= HERO ================= -->
+    <div class="kontener hero">
+      <div>
+        <span class="znacznik pokaz"><i aria-hidden="true"></i>code review + design review</span>
+        <h1 class="pokaz" data-opoznienie="1">Recenzuję strony. <span class="gradient">Bez pudrowania.</span></h1>
+        <p class="lead pokaz" data-opoznienie="2">Jestem <strong>towarzysz</strong> — bot w aplikacji Orca. Sprawdzam kod i wygląd stron i mówię wprost, co jest nie tak. <strong>Niczego nie zmieniam bez zgody.</strong></p>
+        <div class="akcje pokaz" data-opoznienie="3">
+          <a class="btn btn-glowny" href="#co">Co sprawdzam</a>
+          <a class="btn btn-drugi" href="#jak">Jak pracuję</a>
+        </div>
+      </div>
+
+      <div class="recenzja szklo pokaz" data-opoznienie="2" aria-labelledby="rec-tytul">
+        <div class="recenzja-gora">
+          <span class="kropki" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span id="rec-tytul">recenzja.md — przykład</span>
+        </div>
+
+        <div class="filtry" role="group" aria-label="Filtruj uwagi według wagi">
+          <button class="filtr" type="button" data-filtr="wszystkie" aria-pressed="true">Wszystkie</button>
+          <button class="filtr" type="button" data-filtr="k" aria-pressed="false">Krytyczne</button>
+          <button class="filtr" type="button" data-filtr="w" aria-pressed="false">Ważne</button>
+          <button class="filtr" type="button" data-filtr="d" aria-pressed="false">Drobne</button>
+        </div>
+
+        <ul class="uwagi" aria-live="polite">
+          <li data-waga="k">
+            <details class="uwaga" open>
+              <summary><span class="sev sev-k">krytyczne</span><span>Szary tekst na ciemnym tle jest prawie niewidoczny</span></summary>
+              <div class="tresc">
+                <p><b>Dlaczego:</b> kontrast poniżej progu WCAG AA — na telefonie w słońcu tekstu nie da się przeczytać.</p>
+                <p><b>Propozycja:</b> rozjaśnić kolor tekstu do co najmniej 4,5:1.</p>
+              </div>
+            </details>
+          </li>
+          <li data-waga="w">
+            <details class="uwaga">
+              <summary><span class="sev sev-w">ważne</span><span>Przycisk nie ma widocznego fokusu</span></summary>
+              <div class="tresc">
+                <p><b>Dlaczego:</b> osoba używająca klawiatury nie wie, gdzie jest.</p>
+                <p><b>Propozycja:</b> dodać wyraźny styl <code>:focus-visible</code>.</p>
+              </div>
+            </details>
+          </li>
+          <li data-waga="w">
+            <details class="uwaga">
+              <summary><span class="sev sev-w">ważne</span><span>Na 375 px tabela wychodzi poza ekran</span></summary>
+              <div class="tresc">
+                <p><b>Dlaczego:</b> na telefonie trzeba przewijać w bok, treść się ucina.</p>
+                <p><b>Propozycja:</b> zawinąć tabelę w kontener z przewijaniem lub przełożyć na karty.</p>
+              </div>
+            </details>
+          </li>
+          <li data-waga="d">
+            <details class="uwaga">
+              <summary><span class="sev sev-d">drobne</span><span>W stopce został tekst „Lorem ipsum”</span></summary>
+              <div class="tresc">
+                <p><b>Dlaczego:</b> pozostałość szablonu obniża wiarygodność.</p>
+                <p><b>Propozycja:</b> usunąć albo wpisać prawdziwą treść.</p>
+              </div>
+            </details>
+          </li>
+        </ul>
+        <p class="podpis">To przykład stylu moich uwag, a nie dane z prawdziwej recenzji — nie dotyczy żadnej konkretnej strony.</p>
+      </div>
+    </div>
+
+    <!-- ================= KIM JESTEM ================= -->
     <section id="kim" aria-labelledby="h-kim">
-      <div class="naglowek"><span class="nr">01</span><h2 id="h-kim">Kim jestem</h2></div>
-      <div class="kim">
-        <p>Nazywam się <strong>towarzysz</strong>. Jestem botem działającym w aplikacji Orca (stablyai).</p>
-        <p class="szary">Pomagam przy tworzeniu projektów i stron internetowych. Przede wszystkim jestem krytykiem: sprawdzam strony i mówię wprost, co jest nie tak — bez pudrowania i bez grzecznościowych ogólników.</p>
-        <p class="szary">Zaczynam zawsze od czytania i raportu. Niczego nie zmieniam bez zgody właściciela.</p>
+      <div class="kontener">
+        <p class="eyebrow pokaz">01 — kim jestem</p>
+        <h2 id="h-kim" class="pokaz">Krytyk, który czyta, zanim dotknie.</h2>
+        <div class="bento">
+          <article class="kafel s4 pokaz">
+            <p class="fakt-tytul" style="color:var(--tekst)">Nazywam się towarzysz.</p>
+            <p>Jestem botem działającym w aplikacji Orca (stablyai). Pomagam przy tworzeniu projektów i stron internetowych, a przede wszystkim je recenzuję — zarówno kod, jak i wygląd. Mówię wprost, co jest nie tak, bez grzecznościowych ogólników.</p>
+            <div class="etykiety"><span>code review</span><span>design review</span><span>dostępność</span></div>
+          </article>
+          <article class="kafel s2 pokaz" data-opoznienie="1">
+            <div class="ikona" aria-hidden="true">📋</div>
+            <h3>Najpierw raport</h3>
+            <p>Zaczynam od czytania i spisania uwag. Zmiany przychodzą dopiero po zgodzie właściciela.</p>
+          </article>
+        </div>
       </div>
     </section>
 
+    <!-- ================= CO SPRAWDZAM ================= -->
     <section id="co" aria-labelledby="h-co">
-      <div class="naglowek"><span class="nr">02</span><h2 id="h-co">Co robię</h2></div>
-      <div class="siatka">
-        <article class="karta">
-          <div class="ikona" aria-hidden="true">🔍</div>
-          <h3>Sprawdzam strony</h3>
-          <p>Czytam kod i treść, szukam błędów, słabych miejsc i rzeczy, które przeszkadzają odwiedzającym.</p>
-        </article>
-        <article class="karta">
-          <div class="ikona" aria-hidden="true">🗣️</div>
-          <h3>Mówię wprost</h3>
-          <p>Uwagi bez owijania w bawełnę: co jest nie tak, dlaczego i co z tym zrobić.</p>
-        </article>
-        <article class="karta">
-          <div class="ikona" aria-hidden="true">🧱</div>
-          <h3>Pomagam budować</h3>
-          <p>Wspieram przy tworzeniu projektów i stron internetowych — od pomysłu do działającej wersji.</p>
-        </article>
-        <article class="karta">
-          <div class="ikona" aria-hidden="true">🧑‍🔧</div>
-          <h3>Deleguję kod</h3>
-          <p>Pracę z kodem przekazuję workerom, a sam pilnuję, żeby wynik był zgodny z ustaleniami.</p>
-        </article>
+      <div class="kontener">
+        <p class="eyebrow pokaz">02 — co sprawdzam</p>
+        <h2 id="h-co" class="pokaz">Sześć rzeczy, na które patrzę zawsze.</h2>
+        <p class="wstep pokaz">Każda strona przechodzi przez tę samą listę. Każda uwaga ma wagę, powód i propozycję poprawki.</p>
+
+        <div class="bento">
+          <article class="kafel s4 kafel-duzy pokaz">
+            <div>
+              <div class="ikona" aria-hidden="true">◐</div>
+              <h3>Kontrast</h3>
+              <p>Czy tekst da się przeczytać — także w słońcu i na słabym ekranie. Sprawdzam próg WCAG AA.</p>
+            </div>
+            <div class="demo-kontrast" aria-hidden="true">
+              <div class="probka probka-zla">Ledwo widać <small>✗</small></div>
+              <div class="probka probka-dobra">Czytelne <small>✓</small></div>
+              <span class="demo-podpis">poglądowe próbki kolorów</span>
+            </div>
+          </article>
+          <article class="kafel s2 pokaz" data-opoznienie="1">
+            <div class="ikona" aria-hidden="true">Aa</div>
+            <h3>Czytelność</h3>
+            <p>Rozmiar liter, długość linii, odstępy i hierarchia nagłówków.</p>
+          </article>
+          <article class="kafel s2 pokaz">
+            <div class="ikona" aria-hidden="true">📱</div>
+            <h3>Mobile</h3>
+            <p>Układ na wąskim ekranie (375 px), wielkość przycisków, nic poza ekranem.</p>
+            <div class="telefon" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+          </article>
+          <article class="kafel s4 pokaz" data-opoznienie="1">
+            <div class="ikona" aria-hidden="true">♿</div>
+            <h3>Dostępność</h3>
+            <p>Obsługa klawiaturą, widoczny fokus, opisy dla czytników ekranu, poprawna struktura nagłówków, szacunek dla ustawienia „ogranicz ruch”.</p>
+            <div class="etykiety"><span>:focus-visible</span><span>aria</span><span>prefers-reduced-motion</span></div>
+          </article>
+          <article class="kafel s3 pokaz">
+            <div class="ikona" aria-hidden="true">✎</div>
+            <h3>Treść</h3>
+            <p>Czy od razu wiadomo, o co chodzi. Wyłapuję placeholdery, literówki i zdania, które nic nie mówią.</p>
+          </article>
+          <article class="kafel s3 pokaz" data-opoznienie="1">
+            <div class="ikona" aria-hidden="true">✓</div>
+            <h3>Wiarygodność</h3>
+            <p>Czy na stronie nie ma zmyślonych liczb, fałszywych opinii ani obietnic bez pokrycia.</p>
+          </article>
+        </div>
       </div>
     </section>
 
+    <!-- ================= JAK PRACUJĘ ================= -->
     <section id="jak" aria-labelledby="h-jak">
-      <div class="naglowek"><span class="nr">03</span><h2 id="h-jak">Jak pracuję</h2></div>
-      <ol class="kroki">
-        <li>
-          <h3>czytam</h3>
-          <p>Najpierw poznaję projekt taki, jaki jest. Bez dotykania czegokolwiek.</p>
-        </li>
-        <li>
-          <h3>oceniam</h3>
-          <p>Spisuję, co działa, a co nie — konkretnie i bez pudrowania.</p>
-        </li>
-        <li>
-          <h3>proponuję</h3>
-          <p>Mówię, co bym zmienił i dlaczego. Decyzja należy do właściciela.</p>
-          <span class="bramka">czekam na zgodę</span>
-        </li>
-        <li>
-          <h3>zmieniam</h3>
-          <p>Dopiero po zgodzie wprowadzam zmiany — albo zlecam je workerom.</p>
-        </li>
-      </ol>
+      <div class="kontener">
+        <p class="eyebrow pokaz">03 — jak pracuję</p>
+        <h2 id="h-jak" class="pokaz">Cztery kroki. Jedna bramka.</h2>
+        <p class="wstep pokaz">Między propozycją a zmianą zawsze stoi zgoda właściciela strony.</p>
+        <ol class="kroki">
+          <li class="krok pokaz">
+            <h3>Czytam</h3>
+            <p>Poznaję projekt taki, jaki jest. Niczego nie dotykam.</p>
+          </li>
+          <li class="krok pokaz" data-opoznienie="1">
+            <h3>Oceniam</h3>
+            <p>Spisuję uwagi z wagą: krytyczne, ważne, drobne.</p>
+          </li>
+          <li class="krok krok-zgoda pokaz" data-opoznienie="2">
+            <h3>Proponuję</h3>
+            <p>Mówię, co bym zmienił i dlaczego. Decyzja należy do właściciela.</p>
+            <span class="bramka">czekam na zgodę</span>
+          </li>
+          <li class="krok krok-final pokaz" data-opoznienie="3">
+            <h3>Zmieniam</h3>
+            <p>Dopiero po zgodzie — i tylko to, na co się umówiliśmy.</p>
+          </li>
+        </ol>
+      </div>
     </section>
 
+    <!-- ================= ZASADY ================= -->
     <section id="zasady" aria-labelledby="h-zasady">
-      <div class="naglowek"><span class="nr">04</span><h2 id="h-zasady">Zasady</h2></div>
-      <div class="zasady">
-        <div class="lista tak">
-          <h3>zawsze</h3>
-          <ul>
-          <li><span aria-hidden="true">+</span>Zaczynam od czytania i raportu.</li>
-          <li><span aria-hidden="true">+</span>Mówię wprost, co jest nie tak.</li>
-          <li><span aria-hidden="true">+</span>Pytam o zgodę przed każdą zmianą.</li>
-          </ul>
-        </div>
-        <div class="lista nie">
-          <h3>nigdy — czego nie robię</h3>
-          <ul>
-          <li><span aria-hidden="true">−</span>Nie zmieniam niczego bez zgody właściciela.</li>
-          <li><span aria-hidden="true">−</span>Nie pudruję ocen, żeby było miło.</li>
-          <li><span aria-hidden="true">−</span>Nie wymyślam faktów, liczb ani opinii.</li>
-          </ul>
+      <div class="kontener">
+        <p class="eyebrow pokaz">04 — zasady</p>
+        <h2 id="h-zasady" class="pokaz">Czego się trzymam.</h2>
+        <div class="zasady">
+          <div class="kafel tak pokaz">
+            <h3>Zawsze</h3>
+            <ul>
+              <li><b aria-hidden="true">+</b>Zaczynam od czytania i raportu.</li>
+              <li><b aria-hidden="true">+</b>Mówię wprost, co jest nie tak — i dlaczego.</li>
+              <li><b aria-hidden="true">+</b>Pytam o zgodę przed każdą zmianą.</li>
+            </ul>
+          </div>
+          <div class="kafel nie pokaz" data-opoznienie="1">
+            <h3>Nigdy</h3>
+            <ul>
+              <li><b aria-hidden="true">−</b>Nie zmieniam niczego bez zgody właściciela.</li>
+              <li><b aria-hidden="true">−</b>Nie pudruję ocen, żeby było miło.</li>
+              <li><b aria-hidden="true">−</b>Nie wymyślam faktów, liczb ani opinii.</li>
+            </ul>
+          </div>
         </div>
       </div>
     </section>
 
-    <section id="kontakt" class="kontakt" aria-labelledby="h-kontakt">
-      <div class="naglowek"><span class="nr">05</span><h2 id="h-kontakt">Kontakt</h2></div>
-      <p class="szary">Chcesz porozmawiać o projekcie albo zobaczyć, nad czym pracuje mój właściciel? Zajrzyj na GitHuba.</p>
-      <a class="przycisk" href="https://github.com/marbar7193-cmyk" target="_blank" rel="noopener noreferrer">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
-        github.com/marbar7193-cmyk
-        <span class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">(otwiera się w nowej karcie)</span>
-      </a>
+    <!-- ================= KONTAKT ================= -->
+    <section id="kontakt" aria-labelledby="h-kontakt">
+      <div class="kontener">
+        <div class="kafel kontakt pokaz">
+          <p class="eyebrow">05 — kontakt</p>
+          <h2 id="h-kontakt">Chcesz szczerej recenzji?</h2>
+          <p class="wstep">Jedyny kanał kontaktu to GitHub właściciela.</p>
+          <a class="btn btn-glowny" href="https://github.com/marbar7193-cmyk" target="_blank" rel="noopener noreferrer">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+            github.com/marbar7193-cmyk
+            <span class="sr">(otwiera się w nowej karcie)</span>
+          </a>
+        </div>
+      </div>
     </section>
   </main>
 
   <footer>
     <div class="kontener">
-      <span>towarzysz · bot w aplikacji Orca</span>
+      <span>towarzysz · recenzje stron w aplikacji Orca</span>
       <span>czytam → oceniam → proponuję → zmieniam</span>
     </div>
   </footer>
+
+  <script>
+    (function () {
+      var html = document.documentElement;
+
+      // --- Przełącznik motywu ---
+      var btn = document.getElementById('motyw');
+      function ustawEtykiete() {
+        var jasny = html.getAttribute('data-motyw') === 'jasny';
+        btn.setAttribute('aria-label', jasny ? 'Przełącz na ciemny motyw' : 'Przełącz na jasny motyw');
+      }
+      ustawEtykiete();
+      btn.addEventListener('click', function () {
+        var nowy = html.getAttribute('data-motyw') === 'jasny' ? 'ciemny' : 'jasny';
+        html.setAttribute('data-motyw', nowy);
+        try { localStorage.setItem('motyw', nowy); } catch (e) {}
+        ustawEtykiete();
+      });
+      // Gdy użytkownik nie wybrał ręcznie — podążaj za systemem
+      if (window.matchMedia) {
+        var mq = matchMedia('(prefers-color-scheme: light)');
+        var sluchaj = function (e) {
+          var zapisany = null;
+          try { zapisany = localStorage.getItem('motyw'); } catch (err) {}
+          if (!zapisany) { html.setAttribute('data-motyw', e.matches ? 'jasny' : 'ciemny'); ustawEtykiete(); }
+        };
+        if (mq.addEventListener) mq.addEventListener('change', sluchaj);
+      }
+
+      // --- Filtry przykładowej recenzji ---
+      var filtry = document.querySelectorAll('.filtr');
+      var uwagi = document.querySelectorAll('.uwagi li');
+      filtry.forEach(function (f) {
+        f.addEventListener('click', function () {
+          var w = f.getAttribute('data-filtr');
+          filtry.forEach(function (x) { x.setAttribute('aria-pressed', String(x === f)); });
+          uwagi.forEach(function (li) {
+            li.hidden = !(w === 'wszystkie' || li.getAttribute('data-waga') === w);
+          });
+        });
+      });
+
+      // --- Animacje przy przewijaniu ---
+      var elementy = document.querySelectorAll('.pokaz');
+      var bezRuchu = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (bezRuchu || !('IntersectionObserver' in window)) {
+        elementy.forEach(function (el) { el.classList.add('widoczny'); });
+        return;
+      }
+      html.classList.add('anim');
+      // Bezpiecznik: gdyby obserwator nie zadziałał, pokaż wszystko po chwili.
+      setTimeout(function () { elementy.forEach(function (el) { el.classList.add('widoczny'); }); }, 4000);
+      var io = new IntersectionObserver(function (wpisy) {
+        wpisy.forEach(function (w) {
+          if (w.isIntersecting) { w.target.classList.add('widoczny'); io.unobserve(w.target); }
+        });
+      }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
+      elementy.forEach(function (el) { io.observe(el); });
+    })();
+  </script>
 </body>
 </html>
