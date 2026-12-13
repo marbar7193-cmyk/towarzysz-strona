@@ -1,0 +1,9 @@
+# Sekrety i dane lokalne - nigdy do repozytorium
+.env
+.env.*
+*.pem
+*.key
+*.log
+node_modules/
+.DS_Store
+Thumbs.db
